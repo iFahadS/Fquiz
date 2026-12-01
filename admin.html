@@ -1,1 +1,68 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizHub | لوحة المشرف</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>لوحة المشرف</h1>
+    <span>رفع المحاضرات والمراجع وبناء بنك الأسئلة</span>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>كلمة مرور المشرف</h2>
+    <input id="adminPass" type="password" placeholder="أدخل كلمة مرور المشرف">
+    <button onclick="adminLogin()">دخول</button>
+    <p class="note">غيّر كلمة المرور من ملف admin.js قبل النشر.</p>
+  </div>
+
+  <div id="adminPanel" class="hidden">
+    <div class="card">
+      <h2>رفع ملف جديد</h2>
+      <label>المادة</label>
+      <select id="fileSubject"></select>
+
+      <label>النوع</label>
+      <select id="fileType">
+        <option value="lecture">محاضرة</option>
+        <option value="reference">مرجع</option>
+      </select>
+
+      <label>العنوان</label>
+      <input id="fileTitle" placeholder="مثال: Diabetes Pharmacotherapy">
+
+      <label>اختر ملف PDF / TXT / MD</label>
+      <input id="fileInput" type="file" accept=".pdf,.txt,.md">
+
+      <label>أو الصق النص</label>
+      <textarea id="fileText" placeholder="الصق محتوى المحاضرة أو المرجع هنا..."></textarea>
+
+      <label>مستوى الأسئلة</label>
+      <select id="fileDifficulty">
+        <option value="easy">سهل</option>
+        <option value="medium" selected>متوسط</option>
+        <option value="hard">صعب</option>
+      </select>
+
+      <button onclick="uploadContent()">رفع وتوليد بنك الأسئلة</button>
+    </div>
+
+    <div class="card">
+      <h2>المحتوى المرفوع</h2>
+      <div id="adminContentList"></div>
+    </div>
+  </div>
+</main>
+
+<script src="admin.js"></script>
+</body>
+</html>
 
