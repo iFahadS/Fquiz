@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuizHub | اختبارات وشرح ذكي</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>QuizHub</h1>
+    <span>اختبارات • ملخصات • شرح فوري • بنك أسئلة</span>
+  </div>
+  <div id="userBox"></div>
+</header>
+
+<main>
+  <!-- تسجيل الدخول -->
+  <section id="loginScreen" class="card center">
+    <h2>ابدأ الآن</h2>
+    <p>أدخل اسمك فقط للمتابعة.</p>
+    <input id="studentName" placeholder="اكتب اسمك">
+    <button onclick="login()">دخول</button>
+  </section>
+
+  <!-- المواد المستقلة -->
+  <section id="subjectsScreen" class="hidden">
+    <div class="card">
+      <h2>المواد</h2>
+      <p>كل مادة لها محاضراتها ومراجعها وبنك أسئلتها واختباراتها بشكل مستقل.</p>
+      <div class="grid" id="subjectsGrid"></div>
+    </div>
+  </section>
+
+  <!-- صفحة المادة -->
+  <section id="subjectScreen" class="hidden">
+    <button class="ghost" onclick="goHome()">← كل المواد</button>
+    <div class="card">
+      <h2 id="subjectTitle"></h2>
+      <div class="tabs">
+        <button class="tab active" onclick="openTab('lectures')">المحاضرات</button>
+        <button class="tab" onclick="openTab('references')">المراجع</button>
+        <button class="tab" onclick="openTab('bank')">بنك الأسئلة</button>
+        <button class="tab" onclick="openTab('exam')">الاختبار</button>
+        <button class="tab" onclick="openTab('results')">نتائجي</button>
+        <button class="tab" onclick="openTab('chat')">اسأل الذكاء</button>
+      </div>
+
+      <div id="lectures" class="tabContent">
+        <h3>المحاضرات المتاحة</h3>
+        <div id="lectureList"></div>
+      </div>
+
+      <div id="references" class="tabContent hidden">
+        <h3>المراجع المرفوعة</h3>
+        <div id="referenceList"></div>
+      </div>
+
+      <div id="bank" class="tabContent hidden">
+        <h3>بنك الأسئلة</h3>
+        <div class="filters">
+          <select id="bankSource">
+            <option value="all">كل المصادر</option>
+          </select>
+          <select id="bankDifficulty">
+            <option value="all">كل المستويات</option>
+            <option value="easy">سهل</option>
+            <option value="medium">متوسط</option>
+            <option value="hard">صعب</option>
+          </select>
+          <button onclick="renderBank()">تصفية</button>
+        </div>
+        <div id="bankList"></div>
+      </div>
+
+      <div id="exam" class="tabContent hidden">
+        <h3>اختبار المادة</h3>
+        <div id="examSetup">
+          <label>عدد الأسئلة</label>
+          <select id="examCount">
+            <option>5</option><option selected>10</option><option>15</option><option>20</option>
+          </select>
+          <label>المصدر</label>
+          <select id="examSource">
+            <option value="all">كل المحاضرات والمراجع</option>
+          </select>
+          <button onclick="startExam()">بدء الاختبار</button>
+        </div>
+
+        <div id="examArea" class="hidden">
+          <div class="progress"><div id="progressBar"></div></div>
+          <div id="questionBox"></div>
+          <div class="row">
+            <button class="ghost" onclick="moveQuestion(-1)">السابق</button>
+            <button class="ghost" onclick="moveQuestion(1)">التالي</button>
+            <button onclick="submitExam()">تسليم الاختبار</button>
+          </div>
+        </div>
+
+        <div id="examResult" class="hidden"></div>
+      </div>
+
+      <div id="results" class="tabContent hidden">
+        <h3>نتائجي وتحليل الأداء</h3>
+        <div id="resultsList"></div>
+      </div>
+
+      <div id="chat" class="tabContent hidden">
+        <h3>اسأل عن جزئية معينة</h3>
+        <p>اكتب الجزئية التي لم تفهمها، وسيتم شرحها من محتوى المحاضرات والمراجع المرفوعة.</p>
+        <textarea id="chatInput" placeholder="مثال: ما الفرق بين inhibitor وinducer؟ اشرحها ببساطة مع مثال"></textarea>
+        <button onclick="askAI()">اشرح لي</button>
+        <div id="chatAnswer" class="answer"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>QuizHub — رفع المحتوى للمشرف فقط.</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
