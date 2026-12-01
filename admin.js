@@ -1,4 +1,4 @@
-const ADMIN_PASSWORD = "CHANGE_THIS_PASSWORD";
+const ADMIN_PASSWORD = "QFa12@ha12@d12@S";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
