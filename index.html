@@ -58,9 +58,6 @@ code{background:#eef3f0;padding:1px 5px;border-radius:5px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
-function showErr(t){const g=document.getElementById('gs');if(g){g.style.display='block';g.style.background='#b42318';g.textContent=t}}
-window.onerror=(m,s,l)=>showErr('JS error: '+m+' (line '+l+')');
-window.onunhandledrejection=e=>showErr('Error: '+((e.reason&&e.reason.message)||e.reason));
 const FINALS_START=new Date(2026,11,20);
 const SUBJECTS=[
  {id:'pharmacoeconomics',code:'CLNE-504',name:'Pharmacoeconomics',icon:'💰',calc:true,hint:'CEA, CUA, CBA, CMA, ICER, QALY/DALY, NNT, perspectives, discounting, sensitivity analysis, budget impact, decision trees/Markov models, interpreting cost-effectiveness planes and thresholds.'},
