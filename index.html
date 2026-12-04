@@ -1,125 +1,112 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QuizHub | اختبارات وشرح ذكي</title>
-<link rel="stylesheet" href="style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>PharmD Finals Hub</title>
+<style>
+:root{--g:#0f5132;--g2:#157347;--bg:#f2f6f4;--ink:#16221c;--mut:#5d6b64;--line:#dbe5df;--bad:#b42318;--ok:#157347;--warn:#b7791f}
+*{box-sizing:border-box;font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;-webkit-text-size-adjust:100%}
+header{background:linear-gradient(135deg,#0b3d2a,var(--g2));color:#fff;padding:14px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:20px}header small{opacity:.85}
+.chip{background:rgba(255,255,255,.16);border-radius:99px;padding:6px 12px;font-size:13px;font-weight:600}
+main{max-width:1050px;margin:auto;padding:18px 14px 90px}
+.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 6px 22px rgba(10,40,25,.07);margin-bottom:14px}
+h2{margin:0 0 10px;color:var(--g)}h3{margin:14px 0 8px;color:var(--g)}h4{margin:12px 0 6px;color:#0b3d2a}
+label{display:block;font-weight:700;margin:10px 0 5px;font-size:14px}
+input,select,textarea{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:10px;font-size:16px;background:#fbfdfc}
+textarea{min-height:110px;resize:vertical}
+button{border:0;border-radius:10px;padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;background:var(--g2);color:#fff;margin:8px 6px 0 0}
+button.g{background:#e6f0ea;color:var(--g)}button.r{background:#fde8e6;color:var(--bad)}button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:12px}
+.sub{border:2px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;background:#fbfdfc}.sub:hover{border-color:var(--g2)}
+.sub b{font-size:16px}.sub p{margin:6px 0;color:var(--mut);font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.tab{background:#edf2ef;color:#34463d;margin:0;padding:10px 13px}.tab.on{background:var(--g2);color:#fff}
+.badge{display:inline-block;background:#e6f0ea;color:var(--g);border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700;margin:2px 3px 2px 0}
+.badge.easy{background:#e3f5ea}.badge.medium{background:#fff2cf;color:#7a5200}.badge.hard{background:#fde3e0;color:var(--bad)}
+.item{border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:#fcfefd}
+.opt{display:block;padding:12px;border:1.5px solid var(--line);border-radius:10px;margin:8px 0;cursor:pointer;background:#fff}
+.opt.sel{border-color:var(--g2);background:#eaf6ef;font-weight:600}.opt.ok{border-color:var(--ok);background:#e3f5ea}.opt.no{border-color:var(--bad);background:#fdeceb}
+.nav{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.nav button{margin:0;width:40px;padding:8px 0;background:#edf2ef;color:#34463d}
+.nav .a{background:#bfe3cd}.nav .f{outline:2px solid var(--warn)}.nav .c{background:var(--g);color:#fff}
+.bar{height:10px;background:#e4ece7;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g2)}
+.bar.w i{background:var(--bad)}
+.stat{background:#f4f8f6;border-radius:12px;padding:12px;text-align:center}.stat b{display:block;font-size:26px;color:var(--g)}
+.box{background:#f5faf7;border:1.5px solid #d3e6db;border-radius:12px;padding:14px;line-height:1.7}
+.tbl{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px}.tbl td,.tbl th{border:1px solid var(--line);padding:6px 8px;text-align:left}.tbl th{background:#eaf3ee}
+code{background:#eef3f0;padding:1px 5px;border-radius:5px}
+.hidden{display:none}.mut{color:var(--mut);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chat{max-height:420px;overflow:auto;padding:6px}.m{padding:10px 12px;border-radius:12px;margin:8px 0;line-height:1.65}
+.m.u{background:#e6f0ea;margin-left:12%}.m.a{background:#fff;border:1.5px solid var(--line);margin-right:6%}
+.timer{font-weight:800;font-size:18px;color:var(--g)}.timer.low{color:var(--bad)}
+.warn{background:#fff7e0;border:1.5px solid #f1d98b;border-radius:10px;padding:10px;font-size:14px}
+</style>
 </head>
 <body>
-
 <header>
-  <div class="brand">
-    <h1>QuizHub</h1>
-    <span>اختبارات • ملخصات • شرح فوري • بنك أسئلة</span>
-  </div>
-  <div id="userBox"></div>
+  <div><h1>PharmD Finals Hub</h1><small>AI-powered exams, summaries, cheat sheets &amp; instant explanations</small></div>
+  <div class="row"><span class="chip" id="cd"></span><span class="chip" id="who"></span>
+  <button class="g" style="margin:0" onclick="go('home')">Home</button><button class="g" style="margin:0" onclick="openAdmin()">Admin</button></div>
 </header>
+<div id="gs" style="display:none;position:fixed;left:0;right:0;bottom:0;background:#0b3d2a;color:#fff;padding:12px 16px;z-index:20;font-size:14px"></div>
+<main id="view"><div class="card">Loading…</div></main>
 
-<main>
-  <!-- تسجيل الدخول -->
-  <section id="loginScreen" class="card center">
-    <h2>ابدأ الآن</h2>
-    <p>أدخل اسمك فقط للمتابعة.</p>
-    <input id="studentName" placeholder="اكتب اسمك">
-    <button onclick="login()">دخول</button>
-  </section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const FINALS_START=new Date(2026,11,20);
+const SUBJECTS=[
+ {id:'pharmacoeconomics',code:'CLNE-504',name:'Pharmacoeconomics',icon:'💰',calc:true,hint:'CEA, CUA, CBA, CMA, ICER, QALY/DALY, NNT, perspectives, discounting, sensitivity analysis, budget impact, decision trees/Markov models, interpreting cost-effectiveness planes and thresholds.'},
+ {id:'pk',code:'CLNA-515',name:'Applied Pharmacokinetics',icon:'📈',calc:true,hint:'Dosing calculations, loading/maintenance doses, CL, Vd, t1/2, steady state, Css, F and S factors, Cockcroft-Gault, aminoglycosides, vancomycin (AUC/trough), phenytoin Michaelis-Menten, digoxin, theophylline, TDM interpretation, lab (practical) problems.'},
+ {id:'toxicology',code:'PTOX-515',name:'Toxicology & Drugs of Abuse',icon:'☠️',calc:false,hint:'Toxidromes, antidotes, decontamination, acetaminophen/salicylate/toxic alcohol/opioid/sedative poisoning, Rumack-Matthew nomogram, withdrawal syndromes, drugs of abuse screening and management.'},
+ {id:'qa',code:'PHTG-512',name:'Pharmaceutical QA & Control',icon:'🧫',calc:false,hint:'GMP/GLP, pharmacopeial tests, validation, ICH guidelines, stability, sterility, dissolution, SOPs, quality systems, sampling, SPC, deviations/CAPA, documentation, analytical method validation.'},
+ {id:'pgx',code:'PCOL-514',name:'Pharmacogenomics',icon:'🧬',calc:false,hint:'Genotype → phenotype → therapeutic action (CPIC/DPWG), CYP2D6/2C19/2C9/3A5, TPMT/NUDT15, DPYD, UGT1A1, HLA-B/A alleles, VKORC1, SLCO1B1, G6PD, test interpretation, population frequencies, ethics.'},
+ {id:'research',code:'CLNI-512',name:'Research Methods & Scientific Writing',icon:'🔎',calc:false,hint:'Study designs, bias/confounding, sampling, validity/reliability, ethics, protocol and manuscript structure (IMRaD), references, plagiarism, critical appraisal, reporting guidelines (CONSORT/STROBE/PRISMA).'},
+ {id:'biostat',code:'CLNS-516',name:'Biostatistics',icon:'📊',calc:true,hint:'Choosing statistical tests, p-values, confidence intervals, type I/II error, power, sample size, sensitivity/specificity/PPV/NPV, RR/OR/HR, ARR/NNT, regression, survival analysis, interpreting tables/outputs.'},
+ {id:'therapeutics3',code:'CLNT-513',name:'Pathophysiology & Therapeutics III',icon:'🩺',calc:false,hint:'Case-based therapeutics: pathophysiology, guideline-based pharmacotherapy, drug selection, dosing, monitoring parameters, adverse effects, interactions, drug-related problems, patient counseling, lab (case) sessions.'}
+];
 
-  <!-- المواد المستقلة -->
-  <section id="subjectsScreen" class="hidden">
-    <div class="card">
-      <h2>المواد</h2>
-      <p>كل مادة لها محاضراتها ومراجعها وبنك أسئلتها واختباراتها بشكل مستقل.</p>
-      <div class="grid" id="subjectsGrid"></div>
-    </div>
-  </section>
+let DB=null,me=localStorage.getItem('qh_name')||'',isAdmin=false;
+const ui={view:'home',subj:null,tab:'summary',chat:{},result:null,prog:'',bankOpen:{}};
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('pharmd_hub',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function idbGet(k){const d=await idb();return new Promise(res=>{const t=d.transaction('kv').objectStore('kv').get(k);t.onsuccess=()=>res(t.result);t.onerror=()=>res(undefined)})}
+async function idbSet(k,v){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res()})}
+let st_t=null;function save(){clearTimeout(st_t);st_t=setTimeout(()=>idbSet('db',DB),250)}
+function S(id){DB.subj[id]=DB.subj[id]||{materials:[],notes:{},bank:[]};return DB.subj[id]}
+function stu(){DB.students[me]=DB.students[me]||{results:[],active:{},seen:{}};return DB.students[me]}
 
-  <!-- صفحة المادة -->
-  <section id="subjectScreen" class="hidden">
-    <button class="ghost" onclick="goHome()">← كل المواد</button>
-    <div class="card">
-      <h2 id="subjectTitle"></h2>
-      <div class="tabs">
-        <button class="tab active" onclick="openTab('lectures')">المحاضرات</button>
-        <button class="tab" onclick="openTab('references')">المراجع</button>
-        <button class="tab" onclick="openTab('bank')">بنك الأسئلة</button>
-        <button class="tab" onclick="openTab('exam')">الاختبار</button>
-        <button class="tab" onclick="openTab('results')">نتائجي</button>
-        <button class="tab" onclick="openTab('chat')">اسأل الذكاء</button>
-      </div>
-
-      <div id="lectures" class="tabContent">
-        <h3>المحاضرات المتاحة</h3>
-        <div id="lectureList"></div>
-      </div>
-
-      <div id="references" class="tabContent hidden">
-        <h3>المراجع المرفوعة</h3>
-        <div id="referenceList"></div>
-      </div>
-
-      <div id="bank" class="tabContent hidden">
-        <h3>بنك الأسئلة</h3>
-        <div class="filters">
-          <select id="bankSource">
-            <option value="all">كل المصادر</option>
-          </select>
-          <select id="bankDifficulty">
-            <option value="all">كل المستويات</option>
-            <option value="easy">سهل</option>
-            <option value="medium">متوسط</option>
-            <option value="hard">صعب</option>
-          </select>
-          <button onclick="renderBank()">تصفية</button>
-        </div>
-        <div id="bankList"></div>
-      </div>
-
-      <div id="exam" class="tabContent hidden">
-        <h3>اختبار المادة</h3>
-        <div id="examSetup">
-          <label>عدد الأسئلة</label>
-          <select id="examCount">
-            <option>5</option><option selected>10</option><option>15</option><option>20</option>
-          </select>
-          <label>المصدر</label>
-          <select id="examSource">
-            <option value="all">كل المحاضرات والمراجع</option>
-          </select>
-          <button onclick="startExam()">بدء الاختبار</button>
-        </div>
-
-        <div id="examArea" class="hidden">
-          <div class="progress"><div id="progressBar"></div></div>
-          <div id="questionBox"></div>
-          <div class="row">
-            <button class="ghost" onclick="moveQuestion(-1)">السابق</button>
-            <button class="ghost" onclick="moveQuestion(1)">التالي</button>
-            <button onclick="submitExam()">تسليم الاختبار</button>
-          </div>
-        </div>
-
-        <div id="examResult" class="hidden"></div>
-      </div>
-
-      <div id="results" class="tabContent hidden">
-        <h3>نتائجي وتحليل الأداء</h3>
-        <div id="resultsList"></div>
-      </div>
-
-      <div id="chat" class="tabContent hidden">
-        <h3>اسأل عن جزئية معينة</h3>
-        <p>اكتب الجزئية التي لم تفهمها، وسيتم شرحها من محتوى المحاضرات والمراجع المرفوعة.</p>
-        <textarea id="chatInput" placeholder="مثال: ما الفرق بين inhibitor وinducer؟ اشرحها ببساطة مع مثال"></textarea>
-        <button onclick="askAI()">اشرح لي</button>
-        <div id="chatAnswer" class="answer"></div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer>QuizHub — رفع المحتوى للمشرف فقط.</footer>
-
-<script src="app.js"></script>
-</body>
-</html>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const shuf=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const $=id=>document.getElementById(id);
+const subjOf=id=>SUBJECTS.find(s=>s.id===id);
+function md(s){
+  const lines=esc(s).split('\n');let out='',ul=false,tb=false;
+  const inl=t=>t.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`(.+?)`/g,'<code>$1</code>');
+  const close=()=>{if(ul){out+='</ul>';ul=false}if(tb){out+='</table>';tb=false}};
+  for(const raw of lines){const l=raw.trim();
+    if(/^\|.*\|$/.test(l)){
+      if(/^\|[\s:|-]+\|$/.test(l))continue;
+      const cells=l.slice(1,-1).split('|').map(c=>c.trim());
+      if(!tb){close();out+='<table class="tbl">';tb=true;out+='<tr>'+cells.map(c=>'<th>'+inl(c)+'</th>').join('')+'</tr>'}
+      else out+='<tr>'+cells.map(c=>'<td>'+inl(c)+'</td>').join('')+'</tr>';
+      continue}
+    if(/^([-*•]|\d+\.)\s/.test(l)){if(tb){out+='</table>';tb=false}if(!ul){out+='<ul>';ul=true}out+='<li>'+inl(l.replace(/^([-*•]|\d+\.)\s/,''))+'</li>';continue}
+    close();
+    if(/^###\s/.test(l))out+='<h4>'+inl(l.slice(4))+'</h4>';
+    else if(/^##\s/.test(l))out+='<h3>'+inl(l.slice(3))+'</h3>';
+    else if(/^#\s/.test(l))out+='<h3>'+inl(l.slice(2))+'</h3>';
+    else if(l)out+='<p>'+inl(l)+'</p>';
+  }
+  close();return out;
+}
+function chunkText(t,size){
+  const paras=t.split(/\n+/);const out=[];let cur='';
+  for(const p of paras){if((cur+p).length>size&&cur){out.push(cur);cur=''}cur+=p+'\n'}
+  if(cur.trim())out.push(cur);return out;
+}
+function 
