@@ -274,7 +274,7 @@ function saveSettings(quiet){
   s.qPerChunk=+$('sQ').value||8;s.verify=$('sVer').value==='1';s.adminToken=$('sTok').value.trim();s.proxyUrl=$('sProxy').value.trim();save();if(quiet!==true)toast('Settings saved.');
 }
 function setProvider(p){
-  if(p==='gemini'){$('sEnd').value='https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';$('sModel').value='gemini-2.5-flash'}
+  if(p==='gemini'){$('sEnd').value='https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';$('sModel').value='gemini-3.5-flash-lite'
   else{$('sEnd').value='';$('sModel').value='gpt-4o'}
 }
 function download(name,obj){const b=new Blob([JSON.stringify(obj)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
