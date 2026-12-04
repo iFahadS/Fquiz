@@ -109,4 +109,407 @@ function chunkText(t,size){
   for(const p of paras){if((cur+p).length>size&&cur){out.push(cur);cur=''}cur+=p+'\n'}
   if(cur.trim())out.push(cur);return out;
 }
-function 
+function go(v,sid){ui.view=v;if(sid){ui.subj=sid;ui.tab='summary';ui.result=null}render();window.scrollTo(0,0)}
+function toast(m){alert(m)}
+
+async function ai(messages,schema){
+  const s=DB.settings;
+  const url=s.endpoint||'https://api.openai.com/v1/chat/completions';
+  if(!s.endpoint&&!s.apiKey)throw new Error('AI is not configured. Open Admin → Settings and add your API key.');
+  const body={model:s.model||'gpt-4o',messages};
+  if(schema)body.response_format={type:'json_schema',json_schema:{name:schema.name,strict:true,schema:schema.schema}};
+  const h={'Content-Type':'application/json'};
+  if(s.apiKey)h.Authorization='Bearer '+s.apiKey;
+  else if(s.adminToken)h['x-admin-token']=s.adminToken;
+  let r;
+  try{r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)})}
+  catch(e){throw new Error('Network/CORS error: '+e.message+'. Check the API URL and your internet connection.')}
+  if(!r.ok)throw new Error('AI error '+r.status+': '+(await r.text()).slice(0,400));
+  const j=await r.json();const c=j.choices[0].message.content;
+  if(!schema)return c;
+  try{return JSON.parse(c)}catch(e){const m=String(c).match(/\{[\s\S]*\}/);if(m)return JSON.parse(m[0]);throw new Error('AI returned invalid JSON')}
+}
+const str={type:'string'},int={type:'integer'};
+const QSCHEMA={name:'questions',schema:{type:'object',additionalProperties:false,required:['questions'],properties:{questions:{type:'array',items:{type:'object',additionalProperties:false,
+ required:['type','bloom','difficulty','topic','stem','options','answer_index','explanation','source'],
+ properties:{type:{type:'string',enum:['clinical_vignette','calculation','best_next_step','except_not','data_interpretation','mechanism_application','drug_selection','monitoring_dpr','case_multistep']},
+ bloom:{type:'string',enum:['understand','apply','analyze','evaluate']},difficulty:{type:'string',enum:['easy','medium','hard']},
+ topic:str,stem:str,options:{type:'array',items:str},answer_index:int,explanation:str,source:str}}}}}};
+const NSCHEMA={name:'notes',schema:{type:'object',additionalProperties:false,required:['summary_md','cheatsheet_md','mnemonics'],properties:{summary_md:str,cheatsheet_md:str,
+ mnemonics:{type:'array',items:{type:'object',additionalProperties:false,required:['topic','mnemonic','meaning'],properties:{topic:str,mnemonic:str,meaning:str}}}}}};
+const VSCHEMA={name:'verify',schema:{type:'object',additionalProperties:false,required:['answers'],properties:{answers:{type:'array',items:{type:'object',additionalProperties:false,required:['n','choice'],properties:{n:int,choice:int}}}}}};
+
+function qPrompt(sub,mat,n){
+  return `You are a senior PharmD faculty member and professional exam writer (NAPLEX / SCFHS-style, Saudi PharmD curriculum). Subject: ${sub.name}. Source type: ${mat.type}.
+Write ${n} high-quality, exam-realistic multiple-choice questions based ONLY on the SOURCE MATERIAL the user provides. Focus areas for this subject: ${sub.hint}
+RULES:
+- Mix the styles: clinical vignettes with realistic patient data (age, sex, weight, SCr, labs, vitals, medications with doses/units), best-next-step, drug selection, data interpretation, mechanism-to-clinical-application, EXCEPT/NOT, monitoring/drug-related-problem questions, and multi-step case questions.
+- ${sub.calc?'At least 35% must be multi-step calculation or numeric-interpretation questions: put ALL needed numbers in the stem, give numeric options with units, build distractors from typical mistakes (unit errors, forgetting F or S, wrong formula, wrong rounding), and show every calculation step in the explanation.':'Include a calculation question only if the material contains formulas or numeric data.'}
+- Difficulty: about 15% easy, 50% medium, 35% hard. Most questions must test Apply/Analyze/Evaluate, not recall.
+- Exactly 5 options. Plausible, homogeneous distractors based on real misconceptions. Never use "all of the above" or "none of the above". Do not leak the answer through length or wording. Spread the correct answer position randomly (answer_index is 0-based).
+- explanation: why the correct option is right, a short reason why each wrong option is wrong, and one key teaching point.
+- topic: a short, consistent concept name (2-5 words) so results can be grouped by topic.
+- source: lecture/section cue from the material (e.g. slide marker or heading).
+- Do not ask about authors, slide numbers, or trivia. Do not invent facts that contradict the material. If the excerpt is too thin, return fewer questions.
+Return JSON only, in the form {"questions":[...]}.`;
+}
+function nPrompt(sub){
+  return `You are an expert PharmD tutor. Subject: ${sub.name}. From the SOURCE MATERIAL create study notes for final-exam revision, in English:
+1) summary_md: a structured, high-yield summary in Markdown (## headings, bullet points, bold key terms, include key numbers, formulas, doses, cut-offs and guideline recommendations exactly as stated).
+2) cheatsheet_md: a compact "last-minute" cheat sheet in Markdown, with tables where useful (drug | mechanism/key point | dose/monitoring | pearls), formulas, decision rules.
+3) mnemonics: 3-8 memorable mnemonics/shortcuts for the hardest facts (topic, mnemonic, meaning). Make them accurate.
+Use only the provided material. Return JSON only: {"summary_md":"...","cheatsheet_md":"...","mnemonics":[{"topic":"","mnemonic":"","meaning":""}]}.`;
+}
+async function verifyQs(qs,excerpt){
+  try{
+    const list=qs.map((q,i)=>`Q${i}: ${q.stem}\n`+q.options.map((o,j)=>`  (${j}) ${o}`).join('\n')).join('\n\n');
+    const r=await ai([{role:'system',content:'You are an independent expert pharmacist solving exam questions. Solve each question carefully (do the calculations) and return the 0-based index of the single best option for each question number n. Return JSON only: {"answers":[{"n":0,"choice":2}]}.'},{role:'user',content:'EXCERPT:\n'+excerpt.slice(0,9000)+'\n\nQUESTIONS:\n'+list}],VSCHEMA);
+    const m={};r.answers.forEach(a=>m[a.n]=a.choice);
+    return qs.filter((q,i)=>m[i]===q.answer).map(q=>({...q,verified:true}));
+  }catch(e){return qs.map(q=>({...q,verified:false}))}
+}
+function cleanQs(raw,sub,mat){
+  return (raw||[]).filter(q=>q&&q.stem&&Array.isArray(q.options)&&q.options.length>=4&&Number.isInteger(q.answer_index)&&q.answer_index>=0&&q.answer_index<q.options.length&&new Set(q.options).size===q.options.length)
+   .map(q=>({id:uid(),matId:mat.id,matTitle:mat.title,type:q.type,bloom:q.bloom,difficulty:q.difficulty,topic:String(q.topic||'General').trim(),stem:q.stem.trim(),options:q.options.map(o=>String(o).trim()),answer:q.answer_index,explanation:q.explanation,source:q.source,flags:0}));
+}
+async function generateMaterial(sid,mid){
+  const sub=subjOf(sid),sd=S(sid),mat=sd.materials.find(m=>m.id===mid);
+  const chunks=chunkText(mat.text,9000);const per=DB.settings.qPerChunk||8;
+  const parts=[],newQs=[];let dropped=0,lastErr='';
+  for(let i=0;i<chunks.length;i++){
+    ui.prog=`${sub.name} — "${mat.title}": part ${i+1}/${chunks.length} (notes + questions)…`;renderProg();
+    const c=chunks[i];
+    const [notes,qs]=await Promise.all([
+      ai([{role:'system',content:nPrompt(sub)},{role:'user',content:'SOURCE MATERIAL:\n'+c}],NSCHEMA).catch(e=>({err:e.message})),
+      ai([{role:'system',content:qPrompt(sub,mat,per)},{role:'user',content:'SOURCE MATERIAL:\n'+c}],QSCHEMA).catch(e=>({err:e.message}))
+    ]);
+    if(notes.err&&qs.err)throw new Error(notes.err);
+    if(notes.err)lastErr=notes.err;if(qs.err)lastErr=qs.err;
+    if(!notes.err)parts.push(notes);
+    if(!qs.err){
+      let cl=cleanQs(qs.questions,sub,mat);
+      if(DB.settings.verify!==false&&cl.length){ui.prog=`Verifying answers for part ${i+1}/${chunks.length}…`;renderProg();const v=await verifyQs(cl,c);dropped+=cl.length-v.length;cl=v}
+      newQs.push(...cl);
+    }
+  }
+  if(!parts.length&&!newQs.length)throw new Error(lastErr||'Nothing was generated');
+  sd.bank=sd.bank.filter(q=>q.matId!==mid);
+  const seen=new Set(sd.bank.map(q=>q.stem.slice(0,60)));
+  for(const q of newQs){const k=q.stem.slice(0,60);if(!seen.has(k)){seen.add(k);sd.bank.push(q)}}
+  sd.notes[mid]={
+    summary:parts.map((p,i)=>(chunks.length>1?`## Part ${i+1}\n`:'')+p.summary_md).join('\n\n'),
+    cheat:parts.map((p,i)=>(chunks.length>1?`## Part ${i+1}\n`:'')+p.cheatsheet_md).join('\n\n'),
+    mnemonics:parts.flatMap(p=>p.mnemonics||[])
+  };
+  mat.generated=true;mat.qCount=newQs.length;mat.dropped=dropped;save();
+  return {made:newQs.length,dropped};
+}
+async function genAll(sid,onlyNew){
+  const sd=S(sid);const list=sd.materials.filter(m=>!onlyNew||!m.generated);
+  if(!list.length)return toast('Nothing to generate.');
+  try{
+    for(const m of list){await generateMaterial(sid,m.id)}
+    ui.prog='Done ✔';
+  }catch(e){ui.prog='⚠ '+e.message;toast('Generation failed:\n'+e.message)}
+  render();
+}
+async function genAll1(sid,mid){
+  try{await generateMaterial(sid,mid);ui.prog='Done ✔'}catch(e){ui.prog='⚠ '+e.message;toast('Generation failed:\n'+e.message)}render();
+}
+function renderProg(){const e=$('prog');if(e)e.textContent=ui.prog;const g=$('gs');if(g){g.textContent=ui.prog;g.style.display=ui.prog?'block':'none'}}
+async function testAI(){saveSettings(true);try{const a=await ai([{role:'user',content:'Reply with the single word OK'}]);toast('✅ AI works. Reply: '+a)}catch(e){toast('❌ '+e.message)}}
+
+const dec=s=>s.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+async function extractFile(f){
+  const n=f.name.toLowerCase();
+  if(n.endsWith('.pdf')){
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let t='';
+    for(let i=1;i<=pdf.numPages;i++){const p=await pdf.getPage(i);const c=await p.getTextContent();t+=`\n[Page ${i}]\n`+c.items.map(x=>x.str).join(' ')}
+    return t;
+  }
+  if(n.endsWith('.pptx')){
+    const z=await JSZip.loadAsync(await f.arrayBuffer());const num=k=>+k.match(/(\d+)\.xml$/)[1];
+    const names=Object.keys(z.files).filter(k=>/^ppt\/slides\/slide\d+\.xml$/.test(k)).sort((a,b)=>num(a)-num(b));let t='';
+    for(const k of names){const x=await z.files[k].async('string');
+      const txt=[...x.matchAll(/<a:t(?: [^>]*)?>([^<]*)<\/a:t>/g)].map(m=>dec(m[1])).join(' ');t+=`\n[Slide ${num(k)}]\n`+txt}
+    return t;
+  }
+  if(n.endsWith('.docx')){
+    const z=await JSZip.loadAsync(await f.arrayBuffer());const x=await z.files['word/document.xml'].async('string');
+    return x.split('</w:p>').map(p=>[...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m=>dec(m[1])).join('')).join('\n');
+  }
+  return await f.text();
+}
+async function addMaterials(){
+  const sid=$('upSubj').value,type=$('upType').value,files=[...$('upFiles').files];let title=$('upTitle').value.trim();const pasted=$('upText').value.trim();
+  if(!files.length&&pasted.length<200)return toast('Choose files, or paste at least 200 characters of text.');
+  ui.prog='Reading files…';renderProg();
+  const sd=S(sid);let added=0;
+  for(const f of files){
+    try{const t=(await extractFile(f)).replace(/[ \t]+/g,' ').trim();
+      if(t.replace(/\[(Page|Slide) \d+\]/g,'').trim().length<150){toast(`"${f.name}" has almost no readable text (scanned images?). Paste the text instead.`);continue}
+      sd.materials.push({id:uid(),title:(files.length===1&&title)?title:f.name.replace(/\.[^.]+$/,''),type,text:t,generated:false,added:Date.now()});added++}
+    catch(e){toast('Could not read '+f.name+': '+e.message)}
+  }
+  if(pasted.length>=200){sd.materials.push({id:uid(),title:title||'Pasted text',type,text:pasted,generated:false,added:Date.now()});added++}
+  save();ui.prog=`Added ${added} file(s). Now press “Generate” below.`;render();
+}
+function delMat(sid,mid){if(!confirm('Delete this material and all of its questions?'))return;const sd=S(sid);sd.materials=sd.materials.filter(m=>m.id!==mid);sd.bank=sd.bank.filter(q=>q.matId!==mid);delete sd.notes[mid];save();render()}
+function delQ(sid,qid){const sd=S(sid);sd.bank=sd.bank.filter(q=>q.id!==qid);save();render()}
+function flagQ(sid,qid){const q=S(sid).bank.find(x=>x.id===qid);if(q){q.flags=(q.flags||0)+1;save();toast('Thanks — the question was reported for review.')}}
+
+async function hash(s){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){let h=5381;for(const c of s)h=((h<<5)+h+c.charCodeAt(0))|0;return 'x'+h}}
+async function openAdmin(){
+  if(!DB)return toast('Still loading, try again in a second.');
+  if(isAdmin){go('admin');return}
+  if(!DB.settings.adminHash){
+    const p=prompt('First time: create an admin password (only you will know it):');if(!p||p.length<6)return toast('Use at least 6 characters.');
+    DB.settings.adminHash=await hash(p);DB.isOwner=true;save();isAdmin=true;go('admin');return}
+  const p=prompt('Admin password:');if(!p)return;
+  if(await hash(p)===DB.settings.adminHash){isAdmin=true;go('admin')}else toast('Wrong password.');
+}
+function saveSettings(quiet){
+  const s=DB.settings;s.apiKey=$('sKey').value.trim();s.endpoint=$('sEnd').value.trim();s.model=$('sModel').value.trim()||'gpt-4o';
+  s.qPerChunk=+$('sQ').value||8;s.verify=$('sVer').value==='1';s.adminToken=$('sTok').value.trim();s.proxyUrl=$('sProxy').value.trim();save();if(quiet!==true)toast('Settings saved.');
+}
+function setProvider(p){
+  if(p==='gemini'){$('sEnd').value='https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';$('sModel').value='gemini-2.5-flash'}
+  else{$('sEnd').value='';$('sModel').value='gpt-4o'}
+}
+function download(name,obj){const b=new Blob([JSON.stringify(obj)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()}
+function exportPack(){download('content.json',{version:1,created:Date.now(),endpoint:DB.settings.proxyUrl||'',subj:DB.subj,note:'Content only. No keys, no student data.'})}
+function exportBackup(){download('pharmd_hub_backup.json',DB)}
+async function importFile(ev){
+  const f=ev.target.files[0];if(!f)return;const j=JSON.parse(await f.text());
+  if(j.subj&&j.students){if(!confirm('Replace ALL data with this backup?'))return;DB=j}
+  else if(j.subj){if(!confirm('Import this content pack into this device?'))return;DB.subj=j.subj}
+  else return toast('Unrecognized file.');save();render();
+}
+
+function weakTopics(sid){
+  const m={};stu().results.filter(r=>r.subj===sid).forEach(r=>r.items.forEach(i=>{m[i.topic]=m[i.topic]||{n:0,c:0};m[i.topic].n++;if(i.ok)m[i.topic].c++}));
+  return Object.entries(m).filter(([t,v])=>v.c/v.n<0.6).map(([t])=>t);
+}
+function startExam(sid){
+  const st=stu();if(st.active[sid])return toast('You already have an exam in progress. Finish it first.');
+  const o={n:+$('exN').value,mat:$('exMat').value,diff:$('exDiff').value,type:$('exType').value,mode:$('exMode').value,timed:$('exTime').value==='1',weak:$('exWeak').value==='1'};
+  let pool=S(sid).bank.filter(q=>(o.mat==='all'||q.matId===o.mat)&&(o.diff==='all'||q.difficulty===o.diff)&&(o.type==='all'||q.type===o.type));
+  if(!pool.length)return toast('No questions match these filters yet.');
+  const seen=st.seen[sid]||{};const wk=o.weak?weakTopics(sid):[];
+  const arr=shuf(pool).sort((a,b)=>((wk.includes(b.topic)?1:0)-(wk.includes(a.topic)?1:0))||((seen[a.id]||0)-(seen[b.id]||0)));
+  const qs=arr.slice(0,Math.min(o.n,arr.length)).map(q=>{
+    const idx=shuf(q.options.map((_,i)=>i));
+    return {id:q.id,topic:q.topic,type:q.type,bloom:q.bloom,difficulty:q.difficulty,stem:q.stem,options:idx.map(i=>q.options[i]),answer:idx.indexOf(q.answer),explanation:q.explanation,source:q.source,sel:-1,flag:false}});
+  st.active[sid]={id:uid(),subj:sid,mode:o.mode,start:Date.now(),limit:o.timed?Math.round(qs.length*75):0,qs,idx:0};
+  save();render();
+}
+function pick(i){
+  const ex=stu().active[ui.subj];const q=ex.qs[ex.idx];
+  if(ex.mode==='practice'&&q.sel>=0)return;q.sel=i;save();render();
+}
+function mv(d){const ex=stu().active[ui.subj];ex.idx=Math.max(0,Math.min(ex.qs.length-1,ex.idx+d));save();render()}
+function jump(i){stu().active[ui.subj].idx=i;save();render()}
+function toggleFlag(){const ex=stu().active[ui.subj];const q=ex.qs[ex.idx];q.flag=!q.flag;save();render()}
+function submitExam(force){
+  const st=stu(),ex=st.active[ui.subj];if(!ex)return;
+  const left=ex.qs.filter(q=>q.sel<0).length;
+  if(left&&!force)return toast(`Answer all questions before submitting (${left} left).`);
+  if(!force&&!confirm('Submit the exam? You cannot retake this attempt.'))return;
+  const items=ex.qs.map(q=>({qid:q.id,topic:q.topic,type:q.type,bloom:q.bloom,difficulty:q.difficulty,ok:q.sel===q.answer,sel:q.sel,stem:q.stem,options:q.options,answer:q.answer,explanation:q.explanation,source:q.source}));
+  const c=items.filter(i=>i.ok).length;
+  const r={id:ex.id,subj:ex.subj,mode:ex.mode,date:Date.now(),pct:Math.round(c/items.length*100),correct:c,total:items.length,dur:Math.round((Date.now()-ex.start)/1000),items};
+  st.results.unshift(r);st.seen[ex.subj]=st.seen[ex.subj]||{};items.forEach(i=>st.seen[ex.subj][i.qid]=(st.seen[ex.subj][i.qid]||0)+1);
+  delete st.active[ex.subj];save();ui.result=r.id;ui.tab='results';render();
+}
+setInterval(()=>{
+  if(ui.view!=='subject'||!me||!DB)return;const ex=stu().active[ui.subj];if(!ex||!ex.limit)return;
+  const left=ex.limit-Math.round((Date.now()-ex.start)/1000);const e=$('timer');
+  if(left<=0){toast('Time is up — your exam was submitted automatically.');submitExam(true);return}
+  if(e){e.textContent='⏱ '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');e.className='timer'+(left<120?' low':'')}
+},1000);
+
+function groupBy(items,key){const m={};items.forEach(i=>{const k=i[key]||'—';m[k]=m[k]||{n:0,c:0};m[k].n++;if(i.ok)m[k].c++});return Object.entries(m).map(([k,v])=>({k,n:v.n,c:v.c,p:Math.round(v.c/v.n*100)})).sort((a,b)=>a.p-b.p)}
+function barRows(rows){return rows.map(r=>`<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${esc(r.k.replace(/_/g,' '))} <span class="mut">(${r.c}/${r.n})</span></span><b>${r.p}%</b></div><div class="bar ${r.p<60?'w':''}"><i style="width:${r.p}%"></i></div></div>`).join('')}
+async function studyPlan(rid){
+  const r=stu().results.find(x=>x.id===rid);const sub=subjOf(r.subj);const days=Math.max(0,Math.ceil((FINALS_START-new Date())/864e5));
+  const topics=groupBy(r.items,'topic').filter(t=>t.p<75).map(t=>`${t.k} (${t.p}%)`).join('; ')||'none';
+  $('plan').innerHTML='<div class="mut">Generating your personalised plan…</div>';
+  try{const a=await ai([{role:'system',content:'You are a PharmD study coach. Write a concise, practical, prioritized revision plan in Markdown for the student.'},{role:'user',content:`Subject: ${sub.name}. Score: ${r.pct}%. Weak topics: ${topics}. Days until finals: ${days}. Give: priorities, a day-by-day mini plan (max 7 days), active-recall tips, and 3 self-check questions.`}]);
+    $('plan').innerHTML=md(a)}catch(e){$('plan').innerHTML='<div class="warn">'+esc(e.message)+'</div>'}
+}
+
+function retrieve(sid,q,k){
+  const words=q.toLowerCase().match(/[a-z0-9\-\+]{3,}/g)||[];const sd=S(sid);const out=[];
+  sd.materials.forEach(m=>chunkText(m.text,1800).forEach(c=>{const l=c.toLowerCase();let s=0;words.forEach(w=>{const n=l.split(w).length-1;if(n)s+=1+Math.log(n)});if(s>0)out.push({s,t:c,title:m.title})}));
+  return out.sort((a,b)=>b.s-a.s).slice(0,k);
+}
+async function askAI(){
+  const sid=ui.subj,sub=subjOf(sid),inp=$('chIn'),q=inp.value.trim();if(!q)return;
+  const h=ui.chat[sid]=ui.chat[sid]||[];h.push({role:'user',content:q});inp.value='';ui.busy=true;render();
+  const ctx=retrieve(sid,q,4);
+  const sys=`You are a friendly, rigorous PharmD tutor for the course "${sub.name}". Explain in clear English, step by step, from simple to detailed. Use the COURSE EXCERPTS first and mention the material title you used; if the excerpts do not cover the question, say so, then answer from standard pharmacy knowledge and label it clearly. For calculations show every step with units. End with ONE short self-check question. Use Markdown.\n\nCOURSE EXCERPTS:\n`+(ctx.map(c=>`[${c.title}]\n${c.t}`).join('\n---\n')||'(none found)');
+  try{const a=await ai([{role:'system',content:sys},...h.slice(-8).map(m=>({role:m.role,content:m.content}))]);h.push({role:'assistant',content:a})}
+  catch(e){h.push({role:'assistant',content:'⚠ '+e.message+(ctx.length?'\n\nRelevant excerpts from your materials:\n\n'+ctx.map(c=>'**'+c.title+'**\n'+c.t.slice(0,700)).join('\n\n'):'')})}
+  ui.busy=false;render();setTimeout(()=>{const c=$('chat');if(c)c.scrollTop=c.scrollHeight},50);
+}
+
+function render(){
+  renderProg();
+  $('who').textContent=me?('👤 '+me):'';
+  const d=Math.ceil((FINALS_START-new Date(new Date().toDateString()))/864e5);
+  $('cd').textContent=d>0?`Finals start in ${d} days`:'Finals in progress';
+  const v=$('view');
+  if(!me&&!(ui.view==='admin'&&isAdmin)){v.innerHTML=vLogin();return}
+  if(ui.view==='home')v.innerHTML=vHome();
+  else if(ui.view==='subject')v.innerHTML=vSubject();
+  else if(ui.view==='admin'&&isAdmin)v.innerHTML=vAdmin();
+  else v.innerHTML=vHome();
+}
+function vLogin(){return `<div class="card" style="max-width:480px;margin:40px auto;text-align:center"><h2>Welcome</h2><p class="mut">Enter your name to start. Your results are saved under this name.</p>
+<input id="nm" placeholder="Your name" onkeydown="if(event.key==='Enter')doLogin()"><button onclick="doLogin()">Start</button></div>`}
+function doLogin(){const n=$('nm').value.trim();if(!n)return toast('Please enter your name.');me=n;localStorage.setItem('qh_name',n);ui.view='home';stu();save();render()}
+function vHome(){
+  const st=stu();
+  return `<div class="card"><h2>Your subjects</h2><p class="mut">Each subject has its own materials, notes, cheat sheet, question bank, exams and AI tutor.</p>
+  <div class="grid">`+SUBJECTS.map(s=>{const sd=S(s.id);const last=st.results.find(r=>r.subj===s.id&&r.mode==='exam');const act=st.active[s.id];
+   return `<div class="sub" onclick="go('subject','${s.id}')"><b>${s.icon} ${s.name}</b><p>${s.code}</p>
+   <span class="badge">${sd.materials.length} files</span><span class="badge">${sd.bank.length} questions</span>
+   ${last?`<span class="badge ${last.pct<60?'hard':'easy'}">Last exam ${last.pct}%</span>`:''}${act?'<span class="badge medium">Exam in progress</span>':''}</div>`}).join('')+`</div></div>`;
+}
+function vSubject(){
+  const sid=ui.subj,s=subjOf(sid);
+  const tabs=[['summary','Summary'],['cheat','Cheat Sheet'],['bank','Question Bank'],['exam','Exam'],['results','Results'],['chat','Ask AI'],['materials','Materials']];
+  let body='';
+  if(ui.tab==='summary')body=tSummary(sid);else if(ui.tab==='cheat')body=tCheat(sid);else if(ui.tab==='bank')body=tBank(sid);
+  else if(ui.tab==='exam')body=tExam(sid);else if(ui.tab==='results')body=tResults(sid);else if(ui.tab==='chat')body=tChat(sid);else body=tMaterials(sid);
+  return `<div class="card"><button class="g" style="margin:0 0 8px" onclick="go('home')">← All subjects</button><h2>${s.icon} ${s.name} <span class="mut">${s.code}</span></h2>
+  <div class="tabs">`+tabs.map(t=>`<button class="tab ${ui.tab===t[0]?'on':''}" onclick="ui.tab='${t[0]}';render()">${t[1]}</button>`).join('')+`</div>${body}</div>`;
+}
+const matOpts=(sid,sel)=>S(sid).materials.map(m=>`<option value="${m.id}" ${sel===m.id?'selected':''}>${esc(m.title)}</option>`).join('');
+function tSummary(sid){
+  const sd=S(sid);const ms=sd.materials.filter(m=>sd.notes[m.id]);
+  if(!ms.length)return '<div class="warn">No notes yet. The admin needs to upload materials and press Generate.</div>';
+  return ms.map(m=>`<details class="item" ${ms.length===1?'open':''}><summary><b>${esc(m.title)}</b> <span class="badge">${m.type}</span></summary>${md(sd.notes[m.id].summary)}</details>`).join('');
+}
+function tCheat(sid){
+  const sd=S(sid);const ms=sd.materials.filter(m=>sd.notes[m.id]);
+  if(!ms.length)return '<div class="warn">No cheat sheets yet.</div>';
+  return ms.map(m=>{const n=sd.notes[m.id];return `<details class="item"><summary><b>${esc(m.title)}</b></summary><h3>Cheat sheet</h3>${md(n.cheat)}
+  <h3>Mnemonics &amp; shortcuts</h3>`+(n.mnemonics||[]).map(x=>`<div class="box" style="margin:6px 0"><b>${esc(x.topic)}</b><br>🧠 ${esc(x.mnemonic)}<br><span class="mut">${esc(x.meaning)}</span></div>`).join('')+`</details>`}).join('');
+}
+function tBank(sid){
+  const sd=S(sid);const f=ui.bankF||{mat:'all',diff:'all',type:'all',q:''};
+  let list=sd.bank.filter(q=>(f.mat==='all'||q.matId===f.mat)&&(f.diff==='all'||q.difficulty===f.diff)&&(f.type==='all'||q.type===f.type)&&(!f.q||(q.stem+q.topic).toLowerCase().includes(f.q.toLowerCase())));
+  const types=[...new Set(sd.bank.map(q=>q.type))];
+  const head=`<div class="grid"><div><label>Source</label><select id="bM" onchange="setBF()"><option value="all">All sources</option>${matOpts(sid,f.mat)}</select></div>
+  <div><label>Difficulty</label><select id="bD" onchange="setBF()">${['all','easy','medium','hard'].map(x=>`<option ${f.diff===x?'selected':''}>${x}</option>`).join('')}</select></div>
+  <div><label>Type</label><select id="bT" onchange="setBF()"><option value="all">all</option>${types.map(x=>`<option ${f.type===x?'selected':''}>${x}</option>`).join('')}</select></div>
+  <div><label>Search</label><input id="bQ" value="${esc(f.q)}" onchange="setBF()" placeholder="topic or keyword"></div></div><p class="mut">${list.length} questions</p>`;
+  return head+list.slice(0,60).map((q,i)=>{const open=ui.bankOpen[q.id];return `<div class="item"><div>${esc(q.stem).replace(/\n/g,'<br>')}</div>
+  <div><span class="badge ${q.difficulty}">${q.difficulty}</span><span class="badge">${q.type.replace(/_/g,' ')}</span><span class="badge">${esc(q.topic)}</span>${q.verified?'<span class="badge easy">✔ verified</span>':''}</div>
+  ${open?q.options.map((o,j)=>`<div class="opt ${j===q.answer?'ok':''}">${'ABCDE'[j]}. ${esc(o)}</div>`).join('')+`<div class="box">${md(q.explanation)}<div class="mut">Source: ${esc(q.source)} · ${esc(q.matTitle)}</div></div>`:''}
+  <button class="g" onclick="ui.bankOpen['${q.id}']=!ui.bankOpen['${q.id}'];render()">${open?'Hide':'Show'} answer</button>
+  <button class="g" onclick="flagQ('${sid}','${q.id}')">Report issue</button>${isAdmin?`<button class="r" onclick="delQ('${sid}','${q.id}')">Delete</button>`:''}</div>`}).join('')+(list.length>60?'<p class="mut">Showing first 60. Use filters to narrow down.</p>':'');
+}
+function setBF(){ui.bankF={mat:$('bM').value,diff:$('bD').value,type:$('bT').value,q:$('bQ').value};render()}
+function tExam(sid){
+  const st=stu(),ex=st.active[sid],sd=S(sid);
+  if(ex)return vExam(ex);
+  if(!sd.bank.length)return '<div class="warn">The question bank is empty. Upload materials and generate questions first.</div>';
+  const wk=weakTopics(sid);const types=[...new Set(sd.bank.map(q=>q.type))];
+  return `<h3>Start a new attempt</h3><div class="warn">Rule: once you start, you must finish and submit before starting another exam in this subject. Closing the page does not reset it.</div>
+  <div class="grid"><div><label>Mode</label><select id="exMode"><option value="exam">Exam (no feedback until the end)</option><option value="practice">Practice (instant feedback)</option></select></div>
+  <div><label>Number of questions (bank: ${sd.bank.length})</label><select id="exN">${[10,20,30,40,50,60].map(n=>`<option ${n===20?'selected':''}>${n}</option>`).join('')}</select></div>
+  <div><label>Source</label><select id="exMat"><option value="all">All materials</option>${matOpts(sid,'')}</select></div>
+  <div><label>Difficulty</label><select id="exDiff"><option value="all">Mixed</option><option>easy</option><option>medium</option><option>hard</option></select></div>
+  <div><label>Question type</label><select id="exType"><option value="all">All types</option>${types.map(t=>`<option>${t}</option>`).join('')}</select></div>
+  <div><label>Timer</label><select id="exTime"><option value="1">Timed (75 sec/question)</option><option value="0">No timer</option></select></div>
+  <div><label>Focus</label><select id="exWeak"><option value="0">Unseen questions first</option><option value="1" ${wk.length?'':'disabled'}>My weak topics first${wk.length?` (${wk.length})`:''}</option></select></div></div>
+  <button onclick="startExam('${sid}')">Start</button>`;
+}
+function vExam(ex){
+  const q=ex.qs[ex.idx];const answered=ex.qs.filter(x=>x.sel>=0).length;const prac=ex.mode==='practice';const reveal=prac&&q.sel>=0;
+  return `<div class="row" style="justify-content:space-between"><b>${prac?'Practice':'Exam'} · ${answered}/${ex.qs.length} answered</b><span class="timer" id="timer">${ex.limit?'⏱':''}</span></div>
+  <div class="bar" style="margin:8px 0"><i style="width:${answered/ex.qs.length*100}%"></i></div>
+  <div class="nav">${ex.qs.map((x,i)=>`<button class="${x.sel>=0?'a':''} ${x.flag?'f':''} ${i===ex.idx?'c':''}" onclick="jump(${i})">${i+1}</button>`).join('')}</div>
+  <div class="item"><b>Question ${ex.idx+1} of ${ex.qs.length}</b> ${q.flag?'🚩':''}<p style="line-height:1.65">${esc(q.stem).replace(/\n/g,'<br>')}</p>
+  ${q.options.map((o,j)=>{let c='';if(reveal)c=j===q.answer?'ok':(j===q.sel?'no':'');else if(j===q.sel)c='sel';return `<div class="opt ${c}" onclick="pick(${j})">${'ABCDE'[j]}. ${esc(o)}</div>`}).join('')}
+  ${reveal?`<div class="box">${md(q.explanation)}</div>`:''}</div>
+  <div class="row"><button class="g" onclick="mv(-1)">← Previous</button><button class="g" onclick="mv(1)">Next →</button><button class="g" onclick="toggleFlag()">🚩 Flag</button><button onclick="submitExam()">Submit</button></div>`;
+}
+function tResults(sid){
+  const st=stu();
+  if(ui.result){const r=st.results.find(x=>x.id===ui.result);if(r)return vResult(r)}
+  const rs=st.results.filter(r=>r.subj===sid);
+  if(!rs.length)return '<div class="warn">No finished attempts yet.</div>';
+  const exams=rs.filter(r=>r.mode==='exam');
+  const trend=exams.length>1?`<p class="mut">Exam trend (oldest → newest): ${exams.slice().reverse().map(r=>r.pct+'%').join(' → ')}</p>`:'';
+  return trend+rs.map(r=>`<div class="item"><b>${r.mode==='exam'?'Exam':'Practice'}</b> · ${new Date(r.date).toLocaleString()}<br><span class="badge ${r.pct<60?'hard':'easy'}">${r.pct}%</span><span class="badge">${r.correct}/${r.total}</span><span class="badge">${Math.round(r.dur/60)} min</span>
+  <button class="g" onclick="ui.result='${r.id}';render()">Open analysis</button></div>`).join('');
+}
+function vResult(r){
+  const topics=groupBy(r.items,'topic');const strong=topics.filter(t=>t.p>=75).reverse(),weak=topics.filter(t=>t.p<60);
+  return `<button class="g" style="margin:0" onclick="ui.result=null;render()">← All results</button>
+  <h3>Performance analysis</h3><div class="grid"><div class="stat"><b>${r.pct}%</b>Score</div><div class="stat"><b>${r.correct}/${r.total}</b>Correct</div><div class="stat"><b>${Math.round(r.dur/60)} min</b>Time</div></div>
+  <h3>✅ Strengths</h3>${strong.length?strong.map(t=>`<span class="badge easy">${esc(t.k)} · ${t.p}%</span>`).join(''):'<span class="mut">None yet — keep practising.</span>'}
+  <h3>⚠ Weaknesses</h3>${weak.length?weak.map(t=>`<span class="badge hard">${esc(t.k)} · ${t.p}%</span>`).join(''):'<span class="mut">No weak topics. Excellent!</span>'}
+  <h3>By topic</h3>${barRows(topics)}<h3>By question type</h3>${barRows(groupBy(r.items,'type'))}<h3>By difficulty</h3>${barRows(groupBy(r.items,'difficulty'))}<h3>By cognitive level</h3>${barRows(groupBy(r.items,'bloom'))}
+  <h3>Personal study plan</h3><button onclick="studyPlan('${r.id}')">Generate AI study plan</button><div id="plan" class="box" style="margin-top:8px">Press the button to get a plan based on this result.</div>
+  <h3>Question review</h3>`+r.items.map((i,n)=>`<div class="item"><b>Q${n+1}</b> ${i.ok?'✅':'❌'} <span class="badge">${esc(i.topic)}</span><p>${esc(i.stem).replace(/\n/g,'<br>')}</p>
+  ${i.options.map((o,j)=>`<div class="opt ${j===i.answer?'ok':(j===i.sel?'no':'')}">${'ABCDE'[j]}. ${esc(o)}${j===i.sel?' ← your answer':''}</div>`).join('')}<div class="box">${md(i.explanation)}</div>
+  <button class="g" onclick="askAbout('${r.id}',${n})">Explain this to me</button></div>`).join('');
+}
+function askAbout(rid,n){const r=stu().results.find(x=>x.id===rid);const i=r.items[n];ui.tab='chat';ui.prefill=`Please explain this question in detail and why my answer was ${i.ok?'correct':'wrong'}:\n\n${i.stem}\n\nOptions: ${i.options.map((o,j)=>'ABCDE'[j]+') '+o).join(' | ')}\nCorrect: ${'ABCDE'[i.answer]}. My answer: ${i.sel>=0?'ABCDE'[i.sel]:'none'}`;ui.result=null;render()}
+function tChat(sid){
+  const h=ui.chat[sid]||[];const pre=ui.prefill||'';ui.prefill='';
+  return `<p class="mut">Paste or type the part you did not understand. The tutor answers from your course materials first.</p>
+  <div class="chat" id="chat">${h.map(m=>`<div class="m ${m.role==='user'?'u':'a'}">${m.role==='user'?esc(m.content).replace(/\n/g,'<br>'):md(m.content)}</div>`).join('')||'<p class="mut">No messages yet.</p>'}${ui.busy?'<div class="m a">Thinking…</div>':''}</div>
+  <textarea id="chIn" placeholder="e.g. Explain the difference between ICER and NNT with a numeric example">${esc(pre)}</textarea>
+  <button onclick="askAI()" ${ui.busy?'disabled':''}>Explain</button><button class="g" onclick="ui.chat['${sid}']=[];render()">Clear</button>`;
+}
+function tMaterials(sid){
+  const sd=S(sid);
+  return `<p class="mut">Only the admin can upload or delete materials.</p>`+(sd.materials.map(m=>`<div class="item"><b>${esc(m.title)}</b> <span class="badge">${m.type}</span><span class="badge">${Math.round(m.text.length/1000)}k chars</span>${m.generated?`<span class="badge easy">${m.qCount||0} questions</span>`:'<span class="badge medium">not generated</span>'}</div>`).join('')||'<div class="warn">No materials yet.</div>');
+}
+function vAdmin(){
+  const s=DB.settings;
+  return `<div class="card"><h2>Admin panel</h2><p class="mut" id="prog">${esc(ui.prog)}</p>
+  <h3>1 · AI settings</h3><div class="warn">Step 1: pick a provider. Step 2: paste its API key. Step 3: press “Test AI connection”. Do not generate before the test says ✅.<br>A ChatGPT subscription is not an API key; OpenAI’s API is billed separately. Gemini has a free tier.</div>
+  <div class="row"><button class="g" onclick="setProvider('gemini')">Use Gemini (free tier)</button><button class="g" onclick="setProvider('openai')">Use OpenAI</button></div>
+  <div class="grid"><div><label>API key</label><input id="sKey" type="password" value="${esc(s.apiKey||'')}" placeholder="paste key here"></div>
+  <div><label>API URL (empty = OpenAI)</label><input id="sEnd" value="${esc(s.endpoint||'')}"></div>
+  <div><label>Model</label><input id="sModel" value="${esc(s.model||'gpt-4o')}"></div>
+  <div><label>Questions per 9k-char part</label><input id="sQ" type="number" min="3" max="15" value="${s.qPerChunk||8}"></div>
+  <div><label>Verify answers with a 2nd AI pass</label><select id="sVer"><option value="1" ${s.verify!==false?'selected':''}>On (recommended)</option><option value="0" ${s.verify===false?'selected':''}>Off (faster)</option></select></div>
+  <div><label>Student proxy URL (optional)</label><input id="sProxy" value="${esc(s.proxyUrl||'')}"></div>
+  <div><label>Proxy admin token (optional)</label><input id="sTok" type="password" value="${esc(s.adminToken||'')}"></div></div>
+  <button onclick="saveSettings()">Save settings</button><button class="g" onclick="testAI()">Test AI connection</button>
+  <h3>2 · Upload materials</h3><div class="grid"><div><label>Subject</label><select id="upSubj">${SUBJECTS.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select></div>
+  <div><label>Type</label><select id="upType"><option value="lecture">Lecture</option><option value="reference">Reference / book chapter</option><option value="lab">Lab / practical</option><option value="past_exam">Past exam / sample questions</option></select></div>
+  <div><label>Title (optional)</label><input id="upTitle" placeholder="e.g. Aminoglycosides"></div></div>
+  <label>Files (PDF, PPTX, DOCX, TXT, MD) — multiple allowed</label><input id="upFiles" type="file" multiple accept=".pdf,.pptx,.docx,.txt,.md">
+  <label>…or paste text</label><textarea id="upText"></textarea><button onclick="addMaterials()">Add to subject</button>
+  <h3>3 · Generate &amp; manage</h3>`+(SUBJECTS.map(x=>{const sd=S(x.id);if(!sd.materials.length)return '';
+   return `<div class="item"><b>${x.icon} ${x.name}</b> <span class="badge">${sd.bank.length} questions</span>
+   <button class="g" onclick="genAll('${x.id}',true)">Generate new files</button><button class="g" onclick="genAll('${x.id}',false)">Regenerate all</button>`+
+   sd.materials.map(m=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:6px 0"><span>${esc(m.title)} <span class="badge">${m.type}</span>${m.generated?`<span class="badge easy">${m.qCount||0}Q${m.dropped?` (${m.dropped} rejected by verifier)`:''}</span>`:'<span class="badge medium">pending</span>'}</span>
+   <span><button class="g" style="margin:0" onclick="genAll1('${x.id}','${m.id}')">Generate</button> <button class="r" style="margin:0" onclick="delMat('${x.id}','${m.id}')">Delete</button></span></div>`).join('')+`</div>`}).join('')||'<p class="mut">No files yet — add some above.</p>')+
+  `<h3>4 · Publish &amp; backup</h3><p class="mut">“Content pack” = materials, notes and questions only (no keys, no student data). Put the downloaded <code>content.json</code> next to <code>index.html</code> in the repository and students load it automatically.</p>
+  <button onclick="exportPack()">Download content.json</button><button class="g" onclick="exportBackup()">Full backup (everything)</button>
+  <label>Restore backup / import content pack</label><input type="file" accept=".json" onchange="importFile(event)"></div>`;
+}
+
+(async function(){
+  try{DB=(await idbGet('db'))||{settings:{model:'gpt-4o',qPerChunk:8,verify:true},subj:{},students:{}}}
+  catch(e){DB={settings:{model:'gpt-4o',qPerChunk:8,verify:true},subj:{},students:{}};alert('Storage is blocked (private mode?). Data will not be saved.')}
+  DB.settings=DB.settings||{};DB.subj=DB.subj||{};DB.students=DB.students||{};
+  if(!DB.isOwner){
+    try{const r=await fetch('content.json',{cache:'no-store'});if(r.ok){const p=await r.json();
+      if(p.subj){DB.subj=p.subj;if(p.endpoint&&!DB.settings.apiKey)DB.settings.endpoint=p.endpoint}}}catch(e){}
+  }
+  SUBJECTS.forEach(s=>S(s.id));save();render();
+})();
+</script>
+</body>
+</html>
